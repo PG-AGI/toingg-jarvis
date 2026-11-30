@@ -1,13 +1,19 @@
 import unittest
 
 from pipecat_gemini_tools import (
+    BACKEND_PIPECAT_GEMINI,
+    BACKEND_TOINGG,
     LocalFunctionCallResultFrame,
     build_tools_schema,
     call_launcher_tool,
     extract_function_call,
     handle_function_call_params,
     handle_function_call_frame,
+    is_pipecat_backend,
+    load_backend,
+    normalize_backend,
     register_launcher_tools,
+    select_backend,
 )
 
 
@@ -150,6 +156,42 @@ class PipecatGeminiToolBridgeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(params.results, [result])
         self.assertEqual(calls[0][0], "http://localhost:8766/close_tabs")
         self.assertEqual(calls[0][1]["auto"], True)
+
+    # ── Backend selection (issue #11) ──────────────────────────────────────
+    def test_normalize_backend_defaults_to_toingg_for_unknown(self):
+        self.assertEqual(normalize_backend("nonsense"), BACKEND_TOINGG)
+        self.assertEqual(normalize_backend(""), BACKEND_TOINGG)
+        self.assertEqual(normalize_backend(None), BACKEND_TOINGG)
+
+    def test_normalize_backend_accepts_pipecat_variants(self):
+        self.assertEqual(normalize_backend("pipecat_gemini"), BACKEND_PIPECAT_GEMINI)
+        self.assertEqual(normalize_backend("Pipecat-Gemini"), BACKEND_PIPECAT_GEMINI)
+        self.assertEqual(normalize_backend("  PIPECAT_GEMINI "), BACKEND_PIPECAT_GEMINI)
+
+    def test_load_backend_defaults_when_config_missing_key(self):
+        self.assertEqual(load_backend({}), BACKEND_TOINGG)
+        self.assertEqual(load_backend(None), BACKEND_TOINGG)
+        self.assertEqual(
+            load_backend({"BACKEND": "pipecat_gemini"}), BACKEND_PIPECAT_GEMINI
+        )
+
+    def test_is_pipecat_backend_flag(self):
+        self.assertTrue(is_pipecat_backend({"BACKEND": "pipecat_gemini"}))
+        self.assertFalse(is_pipecat_backend({"BACKEND": "toingg"}))
+        self.assertFalse(is_pipecat_backend({}))
+
+    def test_select_backend_descriptor(self):
+        default = select_backend({})
+        self.assertEqual(default["backend"], BACKEND_TOINGG)
+        self.assertTrue(default["default"])
+        self.assertFalse(default["is_pipecat"])
+        self.assertFalse(default["tools_registered"])
+
+        pipecat = select_backend({"BACKEND": "pipecat_gemini"})
+        self.assertEqual(pipecat["backend"], BACKEND_PIPECAT_GEMINI)
+        self.assertTrue(pipecat["is_pipecat"])
+        self.assertTrue(pipecat["tools_registered"])
+        self.assertFalse(pipecat["default"])
 
 
 if __name__ == "__main__":

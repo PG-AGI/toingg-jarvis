@@ -11,12 +11,25 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 import json
+import os
 from typing import Any, Callable
 from urllib import request
 from urllib.error import HTTPError, URLError
 
 
 DEFAULT_LAUNCHER_URL = "http://localhost:8766"
+
+# ── Backend selection ────────────────────────────────────────────────────────
+# The launcher historically ran a single Toingg voice/conversation engine.
+# Issue #11 asks for an *optional* Pipecat + Google Gemini backend that can be
+# selected via ``BACKEND`` in config.json without breaking the default Toingg
+# path. These helpers keep that decision in one dependency-light place so it
+# can be unit-tested without importing the full launcher (which pulls in
+# platform-specific audio/ctypes modules).
+BACKEND_TOINGG = "toingg"
+BACKEND_PIPECAT_GEMINI = "pipecat_gemini"
+VALID_BACKENDS = (BACKEND_TOINGG, BACKEND_PIPECAT_GEMINI)
+DEFAULT_BACKEND = BACKEND_TOINGG
 
 
 TOOL_DEFINITIONS = [
@@ -83,6 +96,50 @@ TOOL_DEFINITIONS = [
         },
     },
 ]
+
+
+def normalize_backend(value: Any) -> str:
+    """Normalize a BACKEND config value to a known backend name.
+
+    Unknown / empty values fall back to the default Toingg backend so the
+    existing behaviour is preserved when Pipecat is not configured.
+    """
+
+    if not isinstance(value, str):
+        return DEFAULT_BACKEND
+    normalized = value.strip().lower().replace("-", "_")
+    return normalized if normalized in VALID_BACKENDS else DEFAULT_BACKEND
+
+
+def load_backend(config: dict[str, Any] | None = None) -> str:
+    """Return the configured backend, defaulting to Toingg."""
+
+    if config is None:
+        return DEFAULT_BACKEND
+    return normalize_backend(config.get("BACKEND", DEFAULT_BACKEND))
+
+
+def is_pipecat_backend(config: dict[str, Any] | None = None) -> bool:
+    """True when the Pipecat + Gemini backend is selected in config."""
+
+    return load_backend(config) == BACKEND_PIPECAT_GEMINI
+
+
+def select_backend(config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Resolve the runtime backend descriptor from a config mapping.
+
+    Returns a small dict the launcher can log / branch on without importing
+    Pipecat. ``tools_registered`` reflects whether the Pipecat tool bridge is
+    available for this backend.
+    """
+
+    backend = load_backend(config)
+    return {
+        "backend": backend,
+        "is_pipecat": backend == BACKEND_PIPECAT_GEMINI,
+        "tools_registered": backend == BACKEND_PIPECAT_GEMINI,
+        "default": backend == BACKEND_TOINGG,
+    }
 
 
 @dataclass
