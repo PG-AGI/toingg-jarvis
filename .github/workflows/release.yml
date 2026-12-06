@@ -1,0 +1,101 @@
+name: Cross-Platform Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Build Windows Installer
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller sounddevice numpy speechrecognition playwright
+
+      - name: Build with PyInstaller
+        run: |
+          pyinstaller --noconfirm --onedir --name "jarvis" jarvis_launcher.py
+
+      - name: Prepare Windows Artifact
+        run: |
+          Compress-Archive -Path dist\jarvis -DestinationPath dist\jarvis-windows-x64.zip
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifact
+          path: dist/jarvis-windows-x64.zip
+
+  build-macos:
+    name: Build macOS Bundle
+    runs-on: macos-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller sounddevice numpy speechrecognition playwright
+
+      - name: Build with PyInstaller
+        run: |
+          pyinstaller --noconfirm --onedir --name "jarvis" jarvis_launcher.py
+
+      - name: Prepare macOS Artifact
+        run: |
+          cd dist && zip -r jarvis-macos-x64.zip jarvis
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-artifact
+          path: dist/jarvis-macos-x64.zip
+
+  build-linux:
+    name: Build Linux Package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller sounddevice numpy speechrecognition playwright
+
+      - name: Build with PyInstaller
+        run: |
+          pyinstaller --noconfirm --onedir --name "jarvis" jarvis_launcher.py
+
+      - name: Prepare Linux Artifact
+        run: |
+          cd dist && tar -czf jarvis-linux-x64.tar.gz jarvis
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifact
+          path: dist/jarvis-linux-x64.tar.gz
