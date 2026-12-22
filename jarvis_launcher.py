@@ -25,6 +25,10 @@ _DIR        = os.path.dirname(os.path.abspath(__file__))
 WEB_HTML    = os.path.join(_DIR, "jarvis_web.html")
 VISUAL_HTML = os.path.join(_DIR, "jarvis_visual.html")
 BROWSER_CLIENT = os.path.join(_DIR, "browserClient.py")
+PIPECAT_PROXY  = os.path.join(_DIR, "pipecat_gemini_proxy.py")
+DEFAULT_BACKEND        = "toingg"
+PIPECAT_GEMINI_BACKEND = "pipecat_gemini"
+DEFAULT_PIPECAT_WS_URL = "ws://localhost:8767"
 WAKE_WORDS  = ["hey jarvis", "jarvis", "hey jervis", "hey davis"]
 LAUNCH_COOLDOWN = 4.0
 HTTP_PORT   = 8766
@@ -621,6 +625,81 @@ def execute_playwright_tool_actions(actions):
 _visual_proc = None
 _web_proc    = None
 _browser_client_proc = None
+_pipecat_proxy_proc  = None
+
+def load_config(config_path=None):
+    """Load config.json safely; return an empty dict if missing or invalid."""
+    cfg_path = config_path or os.path.join(_DIR, "config.json")
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+def get_backend(config=None):
+    """Resolve the active voice backend ('toingg' by default, or 'pipecat_gemini')."""
+    cfg = config if isinstance(config, dict) else load_config()
+    raw = cfg.get("BACKEND") or os.environ.get("BACKEND") or DEFAULT_BACKEND
+    normalized = str(raw).strip().lower()
+    if normalized == PIPECAT_GEMINI_BACKEND:
+        return PIPECAT_GEMINI_BACKEND
+    return DEFAULT_BACKEND
+
+def get_gemini_api_key(config=None):
+    """Return GEMINI_API_KEY from config.json or environment variables."""
+    cfg = config if isinstance(config, dict) else load_config()
+    return str(
+        cfg.get("GEMINI_API_KEY")
+        or os.environ.get("GEMINI_API_KEY")
+        or os.environ.get("GOOGLE_API_KEY")
+        or ""
+    ).strip()
+
+def get_pipecat_ws_url(config=None):
+    """Return the local WebSocket URL for the Pipecat/Gemini proxy."""
+    cfg = config if isinstance(config, dict) else load_config()
+    return str(cfg.get("PIPECAT_WS_URL") or DEFAULT_PIPECAT_WS_URL).strip()
+
+def start_pipecat_proxy(config=None):
+    """Start pipecat_gemini_proxy.py when BACKEND=pipecat_gemini is selected."""
+    global _pipecat_proxy_proc
+    if get_backend(config) != PIPECAT_GEMINI_BACKEND:
+        return False
+    if _pipecat_proxy_proc and _pipecat_proxy_proc.poll() is None:
+        print("  [pipecat] already running")
+        return True
+    if not os.path.exists(PIPECAT_PROXY):
+        print("  [pipecat] ⚠  pipecat_gemini_proxy.py not found")
+        return False
+
+    try:
+        from pipecat_gemini_proxy import (
+            check_pipecat_dependencies,
+            load_proxy_config,
+            validate_proxy_config,
+        )
+        proxy_cfg = load_proxy_config(config=config if isinstance(config, dict) else None)
+        errors = validate_proxy_config(proxy_cfg)
+        if errors:
+            for err in errors:
+                print(f"  [pipecat] ⚠  {err}")
+            return False
+        deps_ok, dep_msg = check_pipecat_dependencies()
+        if not deps_ok:
+            print(f"  [pipecat] ⚠  {dep_msg}")
+            return False
+    except Exception as e:
+        print(f"  [pipecat] ⚠  Unable to prepare Pipecat proxy: {e}")
+        return False
+
+    try:
+        _pipecat_proxy_proc = subprocess.Popen([sys.executable, PIPECAT_PROXY], cwd=_DIR)
+        print(f"  [pipecat] ✅ pipecat_gemini_proxy.py started ({get_pipecat_ws_url(config)})")
+        return True
+    except Exception as e:
+        print(f"  [pipecat] ⚠  Failed to start pipecat_gemini_proxy.py: {e}")
+        return False
 
 def start_browser_client():
     """Start browserClient.py in the background for browser automation."""
@@ -1142,6 +1221,10 @@ def full_launch(source):
     print(f"\n  🚀  [{source}] JARVIS ACTIVATED\n")
 
     def sequence():
+        backend = get_backend()
+        if backend == PIPECAT_GEMINI_BACKEND:
+            print("  [0/3] Pipecat/Gemini WebSocket proxy...")
+            start_pipecat_proxy()
         print("  [1/3] Browser automation client...")
         start_browser_client()
         print("  [2/3] JARVIS Visual window...")
@@ -1258,8 +1341,17 @@ def _open_url(url):
     except Exception:
         webbrowser.open(url)
 
-def check_api_key():
-    """If token is missing or placeholder, run interactive setup in the terminal."""
+def check_api_key(config=None):
+    """Validate credentials for the active backend (Toingg by default)."""
+    if get_backend(config) == PIPECAT_GEMINI_BACKEND:
+        if not get_gemini_api_key(config):
+            print(
+                "  ⚠   BACKEND=pipecat_gemini is selected, but GEMINI_API_KEY is not set.\n"
+                "      Add GEMINI_API_KEY to config.json or set the GEMINI_API_KEY env var.\n",
+                flush=True,
+            )
+        return
+
     token = _load_token()
     if _is_valid_token(token):
         return  # token looks valid, continue normally

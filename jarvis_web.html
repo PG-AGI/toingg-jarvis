@@ -434,6 +434,8 @@ html, body {
 // ═══════════════════════════════════════════════════════════════════
 //  CONFIG  (loaded from config.json — see config.example.json)
 // ═══════════════════════════════════════════════════════════════════
+let BACKEND        = "toingg";
+let PIPECAT_WS_URL = "ws://localhost:8767";
 let WS_URL  = "";
 let TOKEN   = "";
 let CAMP_ID = "";
@@ -1421,6 +1423,7 @@ function connectWs() {
 
     wsConn.send(JSON.stringify({
       event:        "start",
+      backend:      BACKEND,
       token:        TOKEN,
       campId:       CAMP_ID,
       codec:        "f32_raw",
@@ -1516,7 +1519,11 @@ function connectWs() {
                    ["token","auth","invalid","unauthorized","forbidden"].some(k => reason.includes(k));
     if (isAuth) {
       logChat("sys", `◈ AUTH FAILED (code ${e.code}${e.reason ? ": "+e.reason : ""}) — invalid token`);
-      showSetup("API KEY NOT FOUND OR INVALID — UPDATE API KEY");
+      if (BACKEND === "pipecat_gemini") {
+        setStatus("GEMINI AUTH FAILED — CHECK GEMINI_API_KEY IN CONFIG.JSON");
+      } else {
+        showSetup("API KEY NOT FOUND OR INVALID — UPDATE API KEY");
+      }
     } else if (e.code === 1000 || e.code === 1001) {
       logChat("sys", `◈ SESSION ENDED (code ${e.code}) — press Enter to reconnect`);
       setStatus("SESSION ENDED — PRESS ENTER TO RECONNECT");
@@ -1611,7 +1618,9 @@ async function loadConfig() {
   const res = await fetch("config.json");
   if (!res.ok) throw new Error(`config.json not found (${res.status})`);
   const cfg = await res.json();
-  WS_URL  = cfg.WS_URL  || "";
+  BACKEND = String(cfg.BACKEND || "toingg").trim().toLowerCase() || "toingg";
+  PIPECAT_WS_URL = cfg.PIPECAT_WS_URL || "ws://localhost:8767";
+  WS_URL  = BACKEND === "pipecat_gemini" ? PIPECAT_WS_URL : (cfg.WS_URL || "");
   TOKEN   = cfg.TOKEN   || "";
   CAMP_ID = cfg.CAMP_ID || "";
 }
@@ -1626,10 +1635,11 @@ async function boot() {
     return;
   }
 
-  if (!TOKEN) {
+  if (BACKEND !== "pipecat_gemini" && !TOKEN) {
     showSetup();
     return;
   }
+  logChat("sys", `◈ BACKEND: ${BACKEND.toUpperCase()}`);
   for (const m of BOOT_MSGS) {
     setStatus(m);
     await new Promise(r => setTimeout(r, 400));
