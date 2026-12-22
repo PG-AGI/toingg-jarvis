@@ -1,20 +1,46 @@
-# Pipecat Gemini tool bridge
+# Pipecat + Gemini Backend & Tool Bridge
 
-Issue #11 requires Gemini function calls to reach the local launcher instead of
-stopping at model-side tool declarations. `pipecat_gemini_tools.py` provides the
-missing bridge:
+Issue #11 adds an optional Pipecat + Google Gemini Live backend alongside the
+default Toingg implementation, including full tool-calling support against the
+local JARVIS launcher (`http://localhost:8766`).
 
-1. Register the launcher tools with the Gemini/Pipecat LLM service.
-2. When the Pipecat proxy receives a function-call frame, call
-   `handle_function_call_frame(frame)`.
-3. Push the returned frame back into the Pipecat pipeline so Gemini receives the
-   tool result and can verbally confirm the action.
+## Backend switching (`config.json`)
 
-The bridge keeps Pipecat optional. If Pipecat is installed, the returned object
-is a `FunctionCallResultFrame`; otherwise tests use a compatible local dataclass.
-For Pipecat's standard function-calling path, `build_tools_schema()` returns a
-`ToolsSchema` when Pipecat is installed, and `register_launcher_tools(llm)`
-registers async `FunctionCallParams` handlers with `llm.register_function(...)`.
+Toingg remains the default backend and requires no Pipecat dependencies. To
+switch to Pipecat + Gemini:
+
+1. Install optional dependencies:
+   ```bash
+   pip install -r requirements-pipecat.txt
+   ```
+2. Update `config.json`:
+   ```json
+   {
+     "BACKEND": "pipecat_gemini",
+     "GEMINI_API_KEY": "your-gemini-api-key",
+     "GEMINI_MODEL": "models/gemini-2.0-flash-exp",
+     "GEMINI_VOICE": "Puck",
+     "PIPECAT_WS_URL": "ws://localhost:8767"
+   }
+   ```
+3. Run `python3 jarvis_launcher.py` (or run `python3 pipecat_gemini_proxy.py`
+   standalone). When `BACKEND=pipecat_gemini`, the launcher starts
+   `pipecat_gemini_proxy.py` and `jarvis_web.html` connects to `PIPECAT_WS_URL`.
+
+## Tool bridge
+
+`pipecat_gemini_tools.py` and `pipecat_gemini_proxy.py` wire Gemini function
+calls to the local launcher:
+
+1. Register the launcher tools with the Gemini/Pipecat LLM service via
+   `build_tools_schema()` and `register_launcher_tools(llm)`.
+2. `LauncherToolBridge` catches `FunctionCallFrame` frames in the Pipecat
+   pipeline, calls `handle_function_call_frame(frame)` against `localhost:8766`,
+   and pushes a `FunctionCallResultFrame` back so Gemini can verbally confirm.
+
+Both modules keep Pipecat optional. If Pipecat is not installed, Toingg
+continues to work with zero breakage, and tests use a compatible local
+`LocalFunctionCallResultFrame` dataclass.
 
 ## Launcher endpoint mapping
 
@@ -26,31 +52,10 @@ registers async `FunctionCallParams` handlers with `llm.register_function(...)`.
 | `run_playwright` | `POST /playwright_action` | Runs one Playwright action through the launcher. |
 | `playwright_actions` | `POST /playwright_actions` | Runs an ordered batch of Playwright actions. |
 
-## Example proxy hook
-
-```python
-from pipecat_gemini_tools import (
-    build_tools_schema,
-    handle_function_call_frame,
-    register_launcher_tools,
-)
-
-# Pass this as the LLMContext tools value when creating the Gemini pipeline.
-tools = build_tools_schema()
-
-# Register the actual tool handlers on the Gemini/Pipecat LLM service.
-register_launcher_tools(llm)
-
-async def on_frame(frame, transport):
-    if frame.__class__.__name__ in ("FunctionCallFrame", "FunctionCallInProgressFrame"):
-        result_frame = handle_function_call_frame(frame)
-        await transport.push_frame(result_frame)
-```
-
 ## Verification
 
 ```bash
-python -m unittest test_pipecat_gemini_tools.py test_scheduled_actions.py
-python -m py_compile pipecat_gemini_tools.py jarvis_launcher.py test_pipecat_gemini_tools.py
+python3 -m unittest discover -s . -p "test_*.py" -v
+python3 -m py_compile pipecat_gemini_tools.py pipecat_gemini_proxy.py jarvis_launcher.py
 git diff --check
 ```
