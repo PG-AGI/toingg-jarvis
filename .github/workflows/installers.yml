@@ -1,0 +1,74 @@
+name: Native installers
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate version
+        shell: bash
+        run: |
+          version=0.0.$GITHUB_RUN_NUMBER
+          if [[ $GITHUB_REF_TYPE == tag ]]; then version=${GITHUB_REF_NAME#v}; fi
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y portaudio19-dev
+      - if: runner.os == 'macOS'
+        run: |
+          brew install portaudio
+          echo "CFLAGS=-I$(brew --prefix portaudio)/include" >> "$GITHUB_ENV"
+          echo "LDFLAGS=-L$(brew --prefix portaudio)/lib" >> "$GITHUB_ENV"
+      - run: python -m pip install "pyinstaller>=6.10,<7" SpeechRecognition PyAudio websocket-client playwright
+      - run: python -m unittest test_package
+      - name: Freeze with explicit resource list
+        run: >-
+          python -m PyInstaller --onedir --name Jarvis
+          --add-data jarvis_web.html:. --add-data jarvis_visual.html:.
+          --add-data config.example.json:. jarvis_launcher.py
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$env:VERSION" installers\windows.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dir = "$env:RUNNER_TEMP\Installed Jarvis"
+          $proc = Start-Process -WindowStyle Hidden -Wait -PassThru (Get-Item release\*.exe).FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`""
+          if ($proc.ExitCode) { exit $proc.ExitCode }
+          Set-Location $env:RUNNER_TEMP
+          & "$dir\Jarvis.exe" --check-package
+      - if: runner.os != 'Windows'
+        run: bash installers/package.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-${{ matrix.os }}
+          path: release/*
+          if-no-files-found: error
+  publish:
+    needs: package
+    if: github.ref_type == 'tag' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: release
+      - run: gh release create "$GITHUB_REF_NAME" release/* --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
