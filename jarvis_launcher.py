@@ -17,6 +17,7 @@ import uuid
 import ctypes, ctypes.wintypes
 import platform as _plat
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from native_file_manager import NativeFileActionError, handle_file_action_payload
 
@@ -25,6 +26,37 @@ _DIR        = os.path.dirname(os.path.abspath(__file__))
 WEB_HTML    = os.path.join(_DIR, "jarvis_web.html")
 VISUAL_HTML = os.path.join(_DIR, "jarvis_visual.html")
 BROWSER_CLIENT = os.path.join(_DIR, "browserClient.py")
+_FROZEN = getattr(sys, "frozen", False)
+
+
+def settings_directory():
+    if not _FROZEN:
+        return Path(_DIR)
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "Toingg Jarvis"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Toingg Jarvis"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "toingg-jarvis"
+
+
+CONFIG_FILE = settings_directory() / "config.json"
+
+
+def prepare_config():
+    """Seed installed settings once, never replacing the user's file during upgrades."""
+    CONFIG_FILE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if CONFIG_FILE.exists():
+        return False
+    example = json.loads((Path(_DIR) / "config.example.json").read_text(encoding="utf-8"))
+    example["TOKEN"] = ""
+    try:
+        with CONFIG_FILE.open("x", encoding="utf-8") as target:
+            json.dump(example, target, indent=2)
+    except FileExistsError:
+        return False
+    return True
+
+
 WAKE_WORDS  = ["hey jarvis", "jarvis", "hey jervis", "hey davis"]
 LAUNCH_COOLDOWN = 4.0
 HTTP_PORT   = 8766
@@ -622,16 +654,22 @@ _visual_proc = None
 _web_proc    = None
 _browser_client_proc = None
 
+def browser_client_command():
+    if _FROZEN:
+        return [sys.executable, "--browser-client", "--user-data-dir", str(CONFIG_FILE.parent / "browser-profile")]
+    return [sys.executable, BROWSER_CLIENT]
+
+
 def start_browser_client():
     """Start browserClient.py in the background for browser automation."""
     global _browser_client_proc
     if _browser_client_proc and _browser_client_proc.poll() is None:
         print("  [browser] already running"); return
-    if not os.path.exists(BROWSER_CLIENT):
+    if not _FROZEN and not os.path.exists(BROWSER_CLIENT):
         print("  [browser] ⚠  browserClient.py not found"); return
 
     try:
-        _browser_client_proc = subprocess.Popen([sys.executable, BROWSER_CLIENT], cwd=_DIR)
+        _browser_client_proc = subprocess.Popen(browser_client_command(), cwd=_DIR)
         print("  [browser] ✅ browserClient.py started")
     except Exception as e:
         print(f"  [browser] ⚠  Failed to start browserClient.py: {e}")
@@ -770,7 +808,7 @@ def start_http_server():
             elif self.path in ("/visual", "/visual.html"):
                 self._serve_file(VISUAL_HTML)
             elif self.path == "/config.json":
-                self._serve_file(os.path.join(_DIR, "config.json"), "application/json")
+                self._serve_file(CONFIG_FILE, "application/json")
             elif self.path == "/state":
                 with _http_state_lock:
                     data = json.dumps(_http_state).encode()
@@ -957,7 +995,7 @@ def start_http_server():
                     token = payload.get("token", "").strip()
                     if not token:
                         raise ValueError("token is empty")
-                    cfg_path = os.path.join(_DIR, "config.json")
+                    cfg_path = CONFIG_FILE
                     try:
                         with open(cfg_path, "r") as f:
                             cfg = json.load(f)
@@ -1219,7 +1257,7 @@ def _is_valid_token(token):
     return len(token) >= 20 and token.lower() not in _PLACEHOLDER_TOKENS
 
 def _load_token():
-    cfg_path = os.path.join(_DIR, "config.json")
+    cfg_path = CONFIG_FILE
     try:
         with open(cfg_path, "r") as f:
             return json.load(f).get("TOKEN", "").strip()
@@ -1227,7 +1265,7 @@ def _load_token():
         return ""
 
 def _save_token(token):
-    cfg_path = os.path.join(_DIR, "config.json")
+    cfg_path = CONFIG_FILE
     try:
         with open(cfg_path, "r") as f:
             cfg = json.load(f)

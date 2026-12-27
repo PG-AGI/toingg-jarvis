@@ -1,0 +1,6 @@
+# Build in an isolated Python 3.12 environment on the target OS.
+PyInstaller==6.22.3
+SpeechRecognition==3.19.0
+PyAudio==0.2.14
+playwright==1.66.1
+websocket-client==1.9.2

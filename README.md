@@ -184,6 +184,8 @@ All three layers run simultaneously and communicate over `localhost:8766`.
 
 ## 🚀 Quick Start
 
+For a packaged install, see [Native packages](installers/README.md) for Windows, Debian/Ubuntu and macOS. The steps below run Jarvis from source.
+
 ```bash
 # 1. Clone
 git clone https://github.com/PG-AGI/toingg-jarvis.git
