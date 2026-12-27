@@ -7,6 +7,12 @@ import sys
 import tempfile
 
 
+def configure_browser_cache(config):
+    # Playwright defaults to the read-only executable folder when frozen.
+    # Both the download CLI and the helper must see the same per-user cache.
+    os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(config.parent / "ms-playwright"))
+
+
 def driver():
     import playwright
     directory = Path(playwright.__file__).parent / "driver"
@@ -52,14 +58,17 @@ def check():
 
 def main():
     args = sys.argv[1:]
+    if args == ["--self-test"]:
+        check()
+        return
+
+    import jarvis_launcher as launcher
+    configure_browser_cache(launcher.CONFIG_FILE)
     if args[:1] == ["--browser-client"]:
         # In a frozen app sys.executable is Jarvis itself, not a Python interpreter.
         sys.argv = ["browserClient.py", *args[1:]]
         import browserClient
         browserClient.main()
-        return
-    if args == ["--self-test"]:
-        check()
         return
     if args == ["--install-chromium"]:
         subprocess.run(driver() + ["install", "chromium"], check=True)
@@ -70,7 +79,6 @@ def main():
         subprocess.run(["/usr/bin/open", "-a", "Terminal", str(script)], check=True)
         return
 
-    import jarvis_launcher as launcher
     if launcher.prepare_config():
         print("Browser automation requires Playwright Chromium (one-time download).")
         if input("Install Chromium now? [y/N] ").strip().lower() in ("y", "yes"):

@@ -67,7 +67,7 @@ def debian(version):
             "Architecture: amd64\n"
             "Section: utils\n"
             "Priority: optional\n"
-            "Maintainer: PG-AGI <PG-AGI@users.noreply.github.com>\n"
+            "Maintainer: PG-AGI <admin@pgagi.in>\n"
             "Depends: libc6 (>= 2.35), libportaudio2, libstdc++6\n"
             "Description: Toingg Jarvis voice assistant\n",
             encoding="utf-8",

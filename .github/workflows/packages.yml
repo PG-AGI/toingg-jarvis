@@ -1,0 +1,114 @@
+name: Native packages
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/packages.yml"
+      - "installers/**"
+      - "*.py"
+      - "jarvis_*.html"
+      - "config.example.json"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Test build version (no release)"
+        required: true
+        default: "0.0.0"
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ inputs.version || (github.ref_type == 'tag' && github.ref_name) || '0.0.0' }}
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: installers/requirements.txt
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y portaudio19-dev libasound2-dev dpkg-dev
+
+      - name: Install macOS build dependencies
+        if: runner.os == 'macOS'
+        run: |
+          brew install portaudio flac
+          echo "CFLAGS=-I$(brew --prefix portaudio)/include" >> "$GITHUB_ENV"
+          echo "LDFLAGS=-L$(brew --prefix portaudio)/lib" >> "$GITHUB_ENV"
+
+      - name: Check for Inno Setup 6
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - run: python -m pip install -r installers/requirements.txt
+      - run: python -m unittest discover -v
+      - name: Build and test native package
+        shell: bash
+        run: python installers/build.py "$VERSION"
+
+      - name: Install and test Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem dist\Jarvis-*-windows-x64.exe).FullName
+          $target = Join-Path $env:RUNNER_TEMP "Installed Jarvis"
+          $options = "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /DIR=`"$target`""
+          $process = Start-Process -FilePath $installer -ArgumentList $options -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer failed with code $($process.ExitCode)" }
+          Set-Location $env:RUNNER_TEMP
+          & "$target\Jarvis.exe" --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Installed smoke test failed" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-${{ matrix.os }}
+          path: |
+            dist/Jarvis-*-windows-x64.exe
+            dist/toingg-jarvis_*_amd64.deb
+            dist/Jarvis-*-macos-*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: package
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'PG-AGI/toingg-jarvis'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: jarvis-*
+          merge-multiple: true
+          path: packages
+      - name: Release tested packages with checksums
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum *.deb *.zip *.exe > SHA256SUMS
+          gh release create "$TAG" --verify-tag --generate-notes *.deb *.zip *.exe SHA256SUMS
