@@ -213,3 +213,6 @@ __marimo__/
 # Local config (contains secrets)
 config.json
 jarvis_terminal.py
+
+# Maintained release recipe (other generated PyInstaller specs stay ignored).
+!installers/Jarvis.spec
