@@ -392,11 +392,13 @@ curl -X POST http://localhost:8766/schedule_action \
   }'
 ```
 
-Supported triggers:
+Supported triggers (choose one):
 
 - `{ "delay_seconds": 30 }`
 - `{ "run_at": "2026-06-03T14:30:00Z" }`
 - `{ "type": "daily", "time": "09:00" }`
+
+For daily triggers (including the `recurring` alias), use `time` alone. Combining a daily trigger with `run_at` or `delay_seconds` is rejected before the action is queued.
 
 Supported action types are `open_url`, `open_tabs`, `wait`, and `close_tabs`. Use `GET /scheduled_actions` to inspect queued actions and `POST /cancel_scheduled_action` with `{ "id": "..." }` to cancel one.
 

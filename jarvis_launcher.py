@@ -418,13 +418,16 @@ def _next_schedule_time(trigger, now=None):
     if not isinstance(trigger, dict):
         raise ValueError("trigger must be a JSON object")
     trigger_type = str(trigger.get("type", "once")).lower()
+    if trigger_type in ("daily", "recurring"):
+        # A one-time timestamp would still be due when the action is rescheduled.
+        if "run_at" in trigger or "delay_seconds" in trigger:
+            raise ValueError("daily triggers cannot include run_at or delay_seconds")
+        return _next_daily_run(trigger, now)
     if "delay_seconds" in trigger:
         delay = max(0, float(trigger["delay_seconds"]))
         return now + timedelta(seconds=delay)
     if "run_at" in trigger:
         return _parse_run_at(trigger["run_at"], now)
-    if trigger_type in ("daily", "recurring"):
-        return _next_daily_run(trigger, now)
     raise ValueError("trigger needs delay_seconds, run_at, or type=daily with time=HH:MM")
 
 def _normalize_scheduled_actions(payload):

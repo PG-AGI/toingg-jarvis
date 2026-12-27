@@ -26,6 +26,28 @@ class ScheduledActionsTest(unittest.TestCase):
         self.assertEqual(item["scheduled_for"], "2026-06-03T12:00:30+00:00")
         self.assertEqual(jarvis_launcher.list_scheduled_actions()[0]["id"], item["id"])
 
+    def test_daily_triggers_reject_one_time_fields_before_queueing(self):
+        now = datetime(2026, 6, 3, 12, tzinfo=timezone.utc)
+        for kind in ("daily", "recurring"):
+            for field, value in (("run_at", "2026-06-03T11:00:00Z"), ("delay_seconds", 0)):
+                with self.subTest(kind=kind, field=field):
+                    with self.assertRaisesRegex(ValueError, "run_at|delay_seconds"):
+                        jarvis_launcher.create_scheduled_action(
+                            {
+                                "trigger": {"type": kind, "time": "09:00", field: value},
+                                "actions": [{"type": "wait", "seconds": 1}],
+                            },
+                            now=now,
+                        )
+                    self.assertEqual(jarvis_launcher.list_scheduled_actions(), [])
+
+    def test_run_at_remains_valid_for_one_time_trigger(self):
+        trigger = {"run_at": "2026-06-03T11:00:00Z"}
+        self.assertEqual(
+            jarvis_launcher._next_schedule_time(trigger),
+            datetime(2026, 6, 3, 11, tzinfo=timezone.utc),
+        )
+
     def test_daily_trigger_rolls_to_tomorrow_when_time_passed(self):
         now = datetime(2026, 6, 3, 12, 15, tzinfo=timezone.utc)
 
