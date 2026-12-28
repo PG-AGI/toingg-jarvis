@@ -1,0 +1,95 @@
+name: Build Cross-Platform Installers
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release semantic version (e.g. 1.0.0)'
+        required: true
+        default: '1.0.0'
+
+jobs:
+  test-packaging:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run unit tests
+        run: python3 -m unittest discover -s . -p 'test_*.py' -v
+
+  build-linux:
+    needs: test-packaging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install system and Python build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y portaudio19-dev
+          python3 -m pip install --upgrade pip pyinstaller
+          python3 -m pip install -r requirements.txt
+      - name: Build standalone .deb package
+        run: |
+          VERSION="${{ github.event.inputs.version || github.ref_name }}"
+          python3 packaging/build_package.py --platform linux --version "${VERSION#v}" --output-dir dist --bundle-binary
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toingg-jarvis-linux-deb
+          path: dist/*.deb
+
+  build-macos:
+    needs: test-packaging
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install system and Python build dependencies
+        run: |
+          brew install portaudio
+          python3 -m pip install --upgrade pip pyinstaller
+          python3 -m pip install -r requirements.txt
+      - name: Build standalone .app bundle and .dmg
+        run: |
+          VERSION="${{ github.event.inputs.version || github.ref_name }}"
+          CLEAN_VER="${VERSION#v}"
+          python3 packaging/build_package.py --platform macos --version "$CLEAN_VER" --output-dir dist --bundle-binary
+          hdiutil create -volname "Toingg Jarvis" -srcfolder "dist/Toingg Jarvis.app" -ov -format UDZO "dist/toingg-jarvis-${CLEAN_VER}-macos.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toingg-jarvis-macos-dmg
+          path: dist/*.dmg
+
+  build-windows:
+    needs: test-packaging
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip pyinstaller
+          python -m pip install -r requirements.txt
+      - name: Build standalone Windows installer and compile Inno Setup .exe
+        shell: pwsh
+        run: |
+          $ver = "${{ github.event.inputs.version }}"
+          if (-not $ver) { $ver = "${{ github.ref_name }}" }
+          $ver = $ver.TrimStart('v')
+          python packaging/build_package.py --platform windows --version $ver --output-dir dist --bundle-binary
+          iscc "dist/toingg-jarvis-$ver.iss"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toingg-jarvis-windows-exe
+          path: dist/*.exe

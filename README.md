@@ -30,6 +30,16 @@
 
 ---
 
+## Native Installers & Packaging
+
+Toingg Jarvis supports standalone cross-platform packaging for Linux (`.deb`), macOS (`.app` / `.dmg`), and Windows (Inno Setup `.exe`). See [PACKAGING.md](PACKAGING.md) for full instructions.
+
+```bash
+python packaging/build_package.py --platform <linux|macos|windows> --version 1.0.0 --bundle-binary
+```
+
+---
+
 ## 🎬 Preview
 
 <a href="https://x.com/vivekjyotibhow1/status/2054589428363120765?s=46">

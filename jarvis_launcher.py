@@ -22,9 +22,35 @@ from native_file_manager import NativeFileActionError, handle_file_action_payloa
 
 # ── CONFIG ────────────────────────────────────────────────────────────────────
 _DIR        = os.path.dirname(os.path.abspath(__file__))
-WEB_HTML    = os.path.join(_DIR, "jarvis_web.html")
-VISUAL_HTML = os.path.join(_DIR, "jarvis_visual.html")
-BROWSER_CLIENT = os.path.join(_DIR, "browserClient.py")
+_BUNDLE_DIR = getattr(sys, "_MEIPASS", _DIR)
+WEB_HTML    = os.path.join(_BUNDLE_DIR, "jarvis_web.html")
+VISUAL_HTML = os.path.join(_BUNDLE_DIR, "jarvis_visual.html")
+BROWSER_CLIENT = os.path.join(_BUNDLE_DIR, "browserClient.py")
+
+def _get_config_path():
+    """Return a writable config.json path.
+
+    Uses the local directory when running from source in a writable folder,
+    and falls back to a per-user config directory when running as a frozen
+    binary or from a read-only system install path (/opt, Program Files).
+    """
+    local_cfg = os.path.join(_DIR, "config.json")
+    if not getattr(sys, "frozen", False):
+        if (os.path.exists(local_cfg) and os.access(local_cfg, os.W_OK)) or (
+            not os.path.exists(local_cfg) and os.access(_DIR, os.W_OK)
+        ):
+            return local_cfg
+    sys_name = _plat.system()
+    if sys_name == "Windows":
+        base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+        cfg_dir = os.path.join(base, "ToinggJarvis")
+    elif sys_name == "Darwin":
+        cfg_dir = os.path.join(os.path.expanduser("~"), "Library", "Application Support", "ToinggJarvis")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+        cfg_dir = os.path.join(base, "toingg-jarvis")
+    os.makedirs(cfg_dir, exist_ok=True)
+    return os.path.join(cfg_dir, "config.json")
 WAKE_WORDS  = ["hey jarvis", "jarvis", "hey jervis", "hey davis"]
 LAUNCH_COOLDOWN = 4.0
 HTTP_PORT   = 8766
@@ -627,11 +653,17 @@ def start_browser_client():
     global _browser_client_proc
     if _browser_client_proc and _browser_client_proc.poll() is None:
         print("  [browser] already running"); return
-    if not os.path.exists(BROWSER_CLIENT):
-        print("  [browser] ⚠  browserClient.py not found"); return
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable, "--browser-client"]
+        cwd = os.path.dirname(_get_config_path())
+    else:
+        if not os.path.exists(BROWSER_CLIENT):
+            print("  [browser] ⚠  browserClient.py not found"); return
+        cmd = [sys.executable, BROWSER_CLIENT]
+        cwd = _DIR
 
     try:
-        _browser_client_proc = subprocess.Popen([sys.executable, BROWSER_CLIENT], cwd=_DIR)
+        _browser_client_proc = subprocess.Popen(cmd, cwd=cwd)
         print("  [browser] ✅ browserClient.py started")
     except Exception as e:
         print(f"  [browser] ⚠  Failed to start browserClient.py: {e}")
@@ -770,7 +802,7 @@ def start_http_server():
             elif self.path in ("/visual", "/visual.html"):
                 self._serve_file(VISUAL_HTML)
             elif self.path == "/config.json":
-                self._serve_file(os.path.join(_DIR, "config.json"), "application/json")
+                self._serve_file(_get_config_path(), "application/json")
             elif self.path == "/state":
                 with _http_state_lock:
                     data = json.dumps(_http_state).encode()
@@ -957,7 +989,7 @@ def start_http_server():
                     token = payload.get("token", "").strip()
                     if not token:
                         raise ValueError("token is empty")
-                    cfg_path = os.path.join(_DIR, "config.json")
+                    cfg_path = _get_config_path()
                     try:
                         with open(cfg_path, "r") as f:
                             cfg = json.load(f)
@@ -1183,7 +1215,11 @@ def voice_listener():
     recognizer.non_speaking_duration    = 0.8
     recognizer.phrase_threshold         = 0.3
     print("  [voice] 🎙  Listening for: hey jarvis / jarvis...")
-    mic = sr.Microphone(sample_rate=16000)
+    try:
+        mic = sr.Microphone(sample_rate=16000)
+    except (ImportError, AttributeError, OSError) as e:
+        print(f"  [voice] Microphone unavailable ({e}); continuing in web-only mode")
+        return
 
     while True:
         if stop_capture.is_set():
@@ -1219,7 +1255,7 @@ def _is_valid_token(token):
     return len(token) >= 20 and token.lower() not in _PLACEHOLDER_TOKENS
 
 def _load_token():
-    cfg_path = os.path.join(_DIR, "config.json")
+    cfg_path = _get_config_path()
     try:
         with open(cfg_path, "r") as f:
             return json.load(f).get("TOKEN", "").strip()
@@ -1227,7 +1263,7 @@ def _load_token():
         return ""
 
 def _save_token(token):
-    cfg_path = os.path.join(_DIR, "config.json")
+    cfg_path = _get_config_path()
     try:
         with open(cfg_path, "r") as f:
             cfg = json.load(f)
@@ -1324,6 +1360,16 @@ def check_api_key():
 
 # ── MAIN ──────────────────────────────────────────────────────────────────────
 def main():
+    if "--browser-client" in sys.argv:
+        sys.argv.remove("--browser-client")
+        import browserClient
+        browserClient.main()
+        sys.exit(0)
+    if "--help" in sys.argv or "-h" in sys.argv:
+        print("Toingg Jarvis Launcher (use --browser-client to run browser automation worker)")
+        print(f"Config path: {_get_config_path()}")
+        print(f"Web HTML   : {WEB_HTML}")
+        return
     print("""
   ╔══════════════════════════════════════════╗
   ║   W E E S T R E A M  //  J A R V I S    ║
