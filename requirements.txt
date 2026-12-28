@@ -1,0 +1,7 @@
+websocket-client>=1.6.0
+playwright>=1.40.0
+playwright-stealth>=1.0.6
+SpeechRecognition>=3.10.0
+pyaudio>=0.2.13
+numpy>=1.24.0
+rich>=13.0.0
